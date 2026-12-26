@@ -1,7 +1,9 @@
 #include "trajectory_native.hpp"
+#include "trajectory_world.hpp"
 #include <Geode/Geode.hpp>
 #include <Geode/ObjectIDs.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/EffectGameObject.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/RingObject.hpp>
@@ -27,6 +29,8 @@ bool safeguardsReady() {
         const auto hooks = Mod::get()->getHooks();
         for (auto name : {"GJBaseGameLayer::collisionCheckObjects", "GJBaseGameLayer::gameEventTriggered",
                           "GJBaseGameLayer::playerTouchedTrigger", "PlayLayer::destroyPlayer",
+                          "GJBaseGameLayer::toggleGroupTriggered", "GJBaseGameLayer::spawnGroup",
+                          "GJBaseGameLayer::toggleGroup", "GJBaseGameLayer::toggleDualMode",
                           "LevelEditorLayer::playerTookDamage", "PlayerObject::incrementJumps"}) {
             auto it = std::find_if(hooks.begin(),hooks.end(),[&](auto* hook){ return hook->getDisplayName()==name; });
             if (it == hooks.end()) {
@@ -45,7 +49,7 @@ bool ring(Type type) {
         case Type::YellowJumpRing: case Type::PinkJumpRing: case Type::RedJumpRing:
         case Type::GravityRing: case Type::GreenRing: case Type::DropRing:
         case Type::DashRing: case Type::GravityDashRing: case Type::SpiderOrb:
-        case Type::TeleportOrb:
+        case Type::CustomRing: case Type::TeleportOrb:
             return true;
         default: return false;
     }
@@ -60,8 +64,9 @@ bool interactive(GameObject* obj) {
         case Type::CubePortal: case Type::ShipPortal: case Type::BallPortal:
         case Type::UfoPortal: case Type::WavePortal: case Type::RobotPortal:
         case Type::SpiderPortal: case Type::SwingPortal: case Type::TeleportPortal:
+        case Type::DualPortal: case Type::SoloPortal:
             return true;
-        case Type::Modifier:
+        case Type::Special: case Type::Modifier:
             switch (obj->m_objectID) {
                 case ObjectID::SlowSpeedPortal: case ObjectID::NormalSpeedPortal:
                 case ObjectID::FastSpeedPortal: case ObjectID::FasterSpeedPortal:
@@ -78,8 +83,69 @@ bool interactive(GameObject* obj) {
 template<class T>
 T* as(GameObject* object) { return geode::cast::typeinfo_cast<T*>(object); }
 
+bool collidable(GameObject* obj) {
+    if (obj->m_isNoTouch) return false;
+    switch (obj->m_objectType) {
+        case Type::Solid: case Type::Hazard: case Type::AnimatedHazard:
+        case Type::Slope: case Type::Breakable:
+            return !obj->m_isTrigger;
+        default: return interactive(obj);
+    }
+}
+
+// Let GD see the actual runtime subtype. Only contact state is borrowed, never a live transform.
+struct Contact {
+    GameObject* obj;
+    GJEffectManager* manager;
+    EnhancedGameObject* enhanced;
+    EffectGameObject* effect;
+    bool activated, disabled, disabled2, powered, silent, noParticles, group, temporary;
+    bool active = false, first = false, second = false, power = false, effectPlaying = false;
+    int state = 0;
+
+    Contact(GameObject* object,GJEffectManager* scratch) :
+        obj(object), manager(obj->m_goEffectManager), enhanced(as<EnhancedGameObject>(obj)),
+        effect(as<EffectGameObject>(obj)), activated(obj->m_isActivated), disabled(obj->m_isDisabled),
+        disabled2(obj->m_isDisabled2), powered(obj->m_isRingPoweredOn), silent(obj->m_hasNoEffects),
+        noParticles(obj->m_hasNoParticles), group(obj->m_isGroupDisabled), temporary(obj->m_isGroupDisabledTemp) {
+        if (enhanced) {
+            active = enhanced->m_activated;
+            first = enhanced->m_activatedByPlayer1;
+            second = enhanced->m_activatedByPlayer2;
+            power = enhanced->m_poweredOn;
+            state = enhanced->m_state;
+        }
+        if (effect) effectPlaying = effect->m_triggerEffectPlaying;
+        obj->m_goEffectManager = scratch;
+        obj->m_hasNoEffects = obj->m_hasNoParticles = true;
+        obj->m_isGroupDisabled = obj->m_isGroupDisabledTemp = false;
+    }
+    Contact(const Contact&) = delete;
+    ~Contact() {
+        obj->m_goEffectManager = manager;
+        obj->m_hasNoEffects = silent;
+        obj->m_hasNoParticles = noParticles;
+        obj->m_isActivated = activated;
+        obj->m_isDisabled = disabled;
+        obj->m_isDisabled2 = disabled2;
+        obj->m_isRingPoweredOn = powered;
+        obj->m_isGroupDisabled = group;
+        obj->m_isGroupDisabledTemp = temporary;
+        if (enhanced) {
+            enhanced->m_activated = active;
+            enhanced->m_activatedByPlayer1 = first;
+            enhanced->m_activatedByPlayer2 = second;
+            enhanced->m_poweredOn = power;
+            enhanced->m_state = state;
+        }
+        if (effect) effect->m_triggerEffectPlaying = effectPlaying;
+    }
+};
+
 bool configure(GameObject* obj, GameObject* source) {
-    if (!obj || obj->m_objectType != source->m_objectType) return false;
+    if (!obj) return false;
+    if (obj->m_objectType != source->m_objectType) obj->customSetup();
+    if (obj->m_objectType != source->m_objectType) return false;
     obj->setStartPos(source->getStartPos());
     obj->setPosition(source->getPosition());
     obj->setRotation(source->getRotation());
@@ -90,7 +156,13 @@ bool configure(GameObject* obj, GameObject* source) {
     obj->m_positionX = source->m_positionX;
     obj->m_positionY = source->m_positionY;
     obj->m_lastPosition = source->m_lastPosition;
+    obj->m_width = source->m_width;
+    obj->m_height = source->m_height;
+    obj->m_customBoxOffset = source->m_customBoxOffset;
+    obj->m_slopeDirection = source->m_slopeDirection;
     obj->m_objectRadius = source->m_objectRadius;
+    obj->m_hasNoParticles = true;
+    obj->m_isGroupDisabled = obj->m_isGroupDisabledTemp = false;
     obj->m_objectRect = source->getObjectRect();
     obj->m_isObjectRectDirty = false;
     obj->m_isOrientedBoxDirty = true;
@@ -102,6 +174,7 @@ bool configure(GameObject* obj, GameObject* source) {
     if (auto* s = as<EnhancedGameObject>(source)) {
         auto* d = as<EnhancedGameObject>(obj);
         if (!d) return false;
+        d->m_poweredOn = s->m_poweredOn;
         d->m_activated = s->m_activated;
         d->m_activatedByPlayer1 = s->m_activatedByPlayer1;
         d->m_activatedByPlayer2 = s->m_activatedByPlayer2;
@@ -124,7 +197,7 @@ bool configure(GameObject* obj, GameObject* source) {
         d->m_targetGroupID = s->m_targetGroupID;
         d->m_centerGroupID = s->m_centerGroupID;
         d->m_isTouchTriggered = false;
-        d->m_activateGroup = false;
+        d->m_activateGroup = source->m_objectType==Type::CustomRing && s->m_activateGroup;
         d->m_canSpawnTriggers = false;
     }
     if (auto* s = as<RingObject>(source)) {
@@ -172,12 +245,18 @@ struct ObjectCopy {
 };
 
 struct Workspace {
+    LevelIndex level;
+    Ref<GJEffectManager> effects;
     Ref<CCLayer> hidden;
     Ref<PlayerObject> actors[2];
     std::unordered_map<int,ObjectCopy> copies;
     uint64_t generation = 0;
 
     bool prepare(GJBaseGameLayer* layer) {
+        if (!layer->m_effectManager) return false;
+        if (!effects) effects = GJEffectManager::create();
+        if (!effects || effects==layer->m_effectManager) return false;
+        level.prepare(layer,collidable,interactive);
         if (!hidden) {
             hidden = CCLayer::create();
             if (!hidden) return false;
@@ -217,13 +296,18 @@ class Branch {
     Workspace& room;
     const SavedPlayer* saved;
     int count;
-    PlayerBox deaths[2]{};
+    bool deaths[2]{};
+    bool supplemented[2]{};
+    Objects offered[2];
+    std::unordered_map<GameObject*, Contact> contacts;
+    FutureWorld world;
+    ScopedValue<GJEffectManager*> manager;
     bool teleported[2]{};
     bool abort = false;
 
     ScopedValue<GJGameState> game;
     ScopedValue<PlayerObject*> one, two;
-    ScopedValue<bool> died, ended, disableParticles, skipArt;
+    ScopedValue<bool> deathFlag, ended, disableParticles, skipArt;
     ScopedValue<bool> recordInputs, replay, ignoreDamage;
     ScopedValue<std::vector<PlayerButtonCommand>> buttons;
     ScopedValue<uint64_t> seed;
@@ -244,6 +328,8 @@ class Branch {
             const int key = source->m_uniqueID, copy = obj->m_uniqueID;
             auto it = table.find({key,real->m_uniqueID});
             if (it != table.end()) table[{copy,clone->m_uniqueID}] = it->second;
+            if (room.effects->hasBeenTriggered(key,real->m_uniqueID))
+                room.effects->storeTriggeredID(copy,clone->m_uniqueID);
             if (real->m_usedRings.contains(key)) clone->m_usedRings.insert(copy);
             if (real->m_touchedRings.contains(key)) clone->m_touchedRings.insert(copy);
         }
@@ -260,6 +346,8 @@ class Branch {
         p->m_isDead = false;
         p->m_isOutOfBounds = false;
         p->m_isPlatformer = src->m_isPlatformer;
+        p->m_goEffectManager = room.effects;
+        p->copyAttributes(src);
         p->loadFromCheckpoint(saved[i].state);
         p->setPosition(src->getPosition());
         p->setRotation(src->getRotation());
@@ -276,6 +364,24 @@ class Branch {
         p->m_statePreJump = src->m_statePreJump;
         p->m_stateJumpBuffered = src->m_stateJumpBuffered;
         p->m_wasJumpBuffered = src->m_wasJumpBuffered;
+        p->m_usedRingThisStep = src->m_usedRingThisStep;
+        p->m_touchedRing = src->m_touchedRing;
+        p->m_touchedCustomRing = src->m_touchedCustomRing;
+        p->m_touchedPad = src->m_touchedPad;
+        p->m_touchedGravityPortal = src->m_touchedGravityPortal;
+        p->m_lastActivatedPortal = src->m_lastActivatedPortal;
+        p->m_lastPortalPos = src->m_lastPortalPos;
+        p->m_isDashing = src->m_isDashing;
+        p->m_dashX = src->m_dashX;
+        p->m_dashY = src->m_dashY;
+        p->m_dashAngle = src->m_dashAngle;
+        p->m_dashStartTime = src->m_dashStartTime;
+        p->m_lastCollisionTop = src->m_lastCollisionTop;
+        p->m_lastCollisionBottom = src->m_lastCollisionBottom;
+        p->m_lastCollisionLeft = src->m_lastCollisionLeft;
+        p->m_lastCollisionRight = src->m_lastCollisionRight;
+        p->m_shipRotation = src->m_shipRotation;
+        p->m_unkUnused3 = src->m_unkUnused3;
         p->m_wasRobotJump = src->m_wasRobotJump;
         p->m_ringJumpedSincePress = src->m_ringJumpedSincePress;
         p->m_yVelocity = src->m_yVelocity;
@@ -309,9 +415,10 @@ public:
     GJBaseGameLayer* layer;
     Branch(GJBaseGameLayer* owner, Workspace& w, const SavedPlayer* source, int n) :
         room(w), saved(source), count(n),
+        world(w.level,owner,w.effects), manager(owner->m_effectManager,w.effects),
         game(owner->m_gameState,owner->m_gameState),
         one(owner->m_player1,w.actors[0]), two(owner->m_player2,w.actors[1]),
-        died(owner->m_playerDied,false), ended(owner->m_levelEndAnimationStarted,false),
+        deathFlag(owner->m_playerDied,false), ended(owner->m_levelEndAnimationStarted,false),
         disableParticles(owner->m_disableCustomParticles,true), skipArt(owner->m_skipArtReload,true),
         recordInputs(owner->m_recordInputs,false), replay(owner->m_useReplay,false),
         ignoreDamage(owner->m_ignoreDamage,false), buttons(owner->m_queuedButtons,{}),
@@ -327,13 +434,27 @@ public:
         hazardCursor(owner->m_hazardCollisionObjectsIndex,owner->m_hazardCollisionObjectsIndex),
         scope(current,this), layer(owner) {
         ++room.generation;
-        owner->m_gameState.m_gameEventTriggers.clear();
+        for (auto& actor : room.actors) if (!actor->getParent()) room.hidden->addChild(actor);
         owner->m_gameState.m_stateObjects.clear();
     }
     Branch(const Branch&) = delete;
 
     bool initialize() {
         for (int i=0; i<count; ++i) if (!restore(i)) return false;
+        if (count==1) {
+            actor(1)->stopAllActions();
+            actor(1)->m_goEffectManager = room.effects;
+            actor(1)->m_dashRing = nullptr;
+            actor(1)->m_isDashing = false;
+            actor(1)->m_holdingButtons.clear();
+            actor(1)->m_playEffects = false;
+            actor(1)->m_isDead = false;
+            actor(1)->m_isSecondPlayer = true;
+            if (!actor(1)->m_touchingRings || actor(1)->m_touchingRings==saved[0].source->m_touchingRings) return false;
+            actor(1)->m_touchingRings->removeAllObjects();
+            actor(1)->m_usedRings.clear();
+            actor(1)->m_touchedRings.clear();
+        }
         for (int i=0; i<count; ++i) {
             auto* p = actor(i);
             auto* src = saved[i].source;
@@ -342,10 +463,10 @@ public:
             if (rings) for (unsigned j=0; j<rings->count(); ++j) {
                 auto* item = static_cast<GameObject*>(rings->objectAtIndex(j));
                 if (!item || !ring(item->m_objectType)) continue;
-                if (auto* clone = proxy(item)) p->m_touchingRings->addObject(clone);
+                if (auto* clone = contact(item)) p->m_touchingRings->addObject(clone);
             }
             if (src->m_isDashing && src->m_dashRing) {
-                auto* dash = proxy(src->m_dashRing);
+                auto* dash = contact(src->m_dashRing);
                 if (!dash || !(p->m_dashRing = as<DashRingObject>(dash))) return false;
             } else p->m_dashRing = nullptr;
         }
@@ -384,6 +505,85 @@ public:
         return obj;
     }
 
+    GameObject* contact(GameObject* source) {
+        auto* pose = world.pose(source);
+        auto* copy = pose ? proxy(source) : nullptr;
+        if (!copy) {
+            if (interactive(source) || source->m_objectType==Type::Breakable ||
+                source->m_isGroupDisabled || source->m_isGroupDisabledTemp) {
+                if (contacts.try_emplace(source,source,room.effects.data()).second)
+                    mapActivation(source,source);
+            }
+            return source;
+        }
+        copy->m_goEffectManager = room.effects;
+        auto at = pose->position;
+        if (at!=copy->getPosition()) {
+            copy->setPosition(at);
+            copy->m_positionX = at.x;
+            copy->m_positionY = at.y;
+            copy->setObjectRectDirty(true);
+            copy->setOrientedRectDirty(true);
+        }
+        if (copy->getRotation()!=pose->angle) {
+            copy->setRotation(pose->angle);
+            copy->setObjectRectDirty(true);
+            copy->setOrientedRectDirty(true);
+        }
+        copy->m_lastPosition = pose->last;
+        return copy;
+    }
+
+    void filter(PlayerObject* p, const Objects& objects, size_t size, Objects& selected) {
+        const int i = index(p);
+        if (i<0) return;
+        auto add = [&](GameObject* obj, bool extra) {
+            if (!world.enabled(obj)) return;
+            if (extra || interactive(obj) || world.extra(obj)) {
+                auto& seen = offered[i];
+                if (std::find(seen.begin(),seen.end(),obj)!=seen.end()) return;
+                seen.push_back(obj);
+            }
+            if (auto* item = contact(obj)) selected.push_back(item);
+        };
+        for (size_t j=0; j<size; ++j) {
+            auto* obj = objects[j];
+            if (obj && collidable(obj)) add(obj,false);
+        }
+        if (!supplemented[i]) {
+            supplemented[i] = true;
+            world.nearby(p,[&](auto* obj){add(obj,true);});
+        }
+    }
+
+    void event(GJGameEvent event, int material) {
+        const auto& events = layer->m_gameState.m_gameEventTriggers;
+        auto enqueue = [&](int key) {
+            auto it = events.find({event,key});
+            if (it!=events.end()) for (auto& action : it->second)
+                if (!action.m_inactive && action.m_remapKeys.empty()) world.schedule(action.m_targetID,0);
+        };
+        enqueue(0);
+        if (material!=0) enqueue(material);
+    }
+
+    void toggle(int group, bool active) { world.toggle(group,active); }
+    void spawn(int group, double delay) { world.schedule(group,delay); }
+
+    void dualChanged() {
+        auto* p = actor(1);
+        if (!p->getParent()) room.hidden->addChild(p);
+        p->m_playEffects = false;
+        p->setVisible(false);
+        p->m_isSecondPlayer = true;
+        if (!layer->m_gameState.m_isDualMode) return;
+        p->m_isDead = false;
+        p->m_ignoreDamage = false;
+        p->m_canPlaceCheckpoint = false;
+        p->m_shouldTryPlacingCheckpoint = false;
+        teleported[1] = true;
+    }
+
     int index(PlayerObject* player) const {
         if (player == actor(0)) return 0;
         return player == actor(1) ? 1 : -1;
@@ -392,16 +592,17 @@ public:
     bool hit(PlayerObject* player) {
         const int i = index(player);
         if (i < 0) return false;
-        if (!deaths[i].valid()) {
-            const auto& box = player->getObjectRect();
-            deaths[i] = {box.getMidX(),box.getMidY(),box.size.width,box.size.height,player->getRotation()};
-        }
+        deaths[i] = true;
         abort = true;
         return true;
     }
     void truncate() { abort = true; }
-    int players() const { return count; }
-    PlayerBox death(int i) const { return deaths[i]; }
+    int players() const { return layer->m_gameState.m_isDualMode ? 2 : 1; }
+    bool died(int i) const { return deaths[i]; }
+    PlayerBox bounds(int i) const {
+        const auto& rect = actor(i)->getObjectRect();
+        return {rect.getMidX(),rect.getMidY(),rect.size.width,rect.size.height,0};
+    }
     bool finished() const { return abort || layer->m_levelEndAnimationStarted; }
     Point position(int i) const {
         const auto xy = actor(i)->getPosition();
@@ -413,8 +614,12 @@ public:
         return it != buttons.end() && it->second;
     }
     void button(int i, bool down) {
+        world.button(i,down);
         if (down) actor(i)->pushButton(jump);
         else actor(i)->releaseButton(jump);
+    }
+    void endTick(float delta) {
+        if (!world.step(delta/60.f,teleported[0])) truncate();
     }
     void beginTick(float delta) {
         auto& state = layer->m_gameState;
@@ -433,7 +638,13 @@ public:
         p->resetCollisionLog(false);
         p->updateInternalActions(delta);
         p->update(delta);
+        offered[i].clear();
+        supplemented[i] = false;
         if (!finished()) layer->checkCollisions(p,delta,false);
+        if (!finished() && !supplemented[i] && world.hasExtras()) {
+            Objects none;
+            layer->collisionCheckObjects(p,&none,0,delta);
+        }
         if (!finished() && (p->m_isDead || layer->m_playerDied || p->m_isOutOfBounds)) hit(p);
         if (!finished()) {
             p->m_unkUnused3 = p->getRotation();
@@ -492,39 +703,22 @@ class $modify(TRBotForecastCollisions, GJBaseGameLayer) {
     void collisionCheckObjects(PlayerObject* player, std::vector<GameObject*>* objects, int count, float dt) {
         if (!forecast::simulating(this)) return GJBaseGameLayer::collisionCheckObjects(player,objects,count,dt);
         auto& branch = *forecast::current;
-        if (!objects || branch.index(player)<0 || count<=0 || branch.finished()) return;
+        if (!objects || branch.index(player)<0 || count<0 || branch.finished()) return;
         std::vector<GameObject*> selected;
         const auto size = std::min(size_t(count),objects->size());
         selected.reserve(size);
-        for (size_t i=0; i<size; ++i) {
-            auto* obj = (*objects)[i];
-            if (!obj || obj->m_isNoTouch || obj->m_isGroupDisabled || obj->m_isGroupDisabledTemp) continue;
-            switch (obj->m_objectType) {
-                case GameObjectType::Solid: case GameObjectType::Hazard:
-                case GameObjectType::AnimatedHazard: case GameObjectType::Slope:
-                    if (!obj->m_isTrigger) selected.push_back(obj);
-                    break;
-                case GameObjectType::DualPortal: case GameObjectType::SoloPortal:
-                    if (!obj->m_isDisabled && !obj->m_isDisabled2 &&
-                        (obj->m_objectType == GameObjectType::DualPortal) != m_gameState.m_isDualMode &&
-                        obj->getObjectRect().intersectsRect(player->getObjectRect())) branch.truncate();
-                    break;
-                default:
-                    if (forecast::interactive(obj) || obj->m_objectType == GameObjectType::Breakable) {
-                        if (auto* copy = branch.proxy(obj)) selected.push_back(copy);
-                    }
-                    break;
-            }
-        }
+        branch.filter(player,*objects,size,selected);
         if (!selected.empty() && !branch.finished())
             GJBaseGameLayer::collisionCheckObjects(player,&selected,static_cast<int>(selected.size()),dt);
     }
 
     void playerTouchedTrigger(PlayerObject* p, EffectGameObject* obj) {
-        if (!forecast::simulating(this)) GJBaseGameLayer::playerTouchedTrigger(p,obj);
+        if (!forecast::simulating(this) || (obj && forecast::interactive(obj)))
+            GJBaseGameLayer::playerTouchedTrigger(p,obj);
     }
     void gameEventTriggered(GJGameEvent event, int material, int playerID) {
-        if (!forecast::simulating(this)) GJBaseGameLayer::gameEventTriggered(event,material,playerID);
+        if (forecast::simulating(this)) return forecast::current->event(event,material);
+        GJBaseGameLayer::gameEventTriggered(event,material,playerID);
     }
     void destroyObject(GameObject* obj) {
         if (!forecast::simulating(this)) GJBaseGameLayer::destroyObject(obj);
@@ -533,8 +727,24 @@ class $modify(TRBotForecastCollisions, GJBaseGameLayer) {
         if (!forecast::simulating(this)) GJBaseGameLayer::checkCameraLimitAfterTeleport(p,offset);
     }
     void toggleDualMode(GameObject* obj, bool dual, PlayerObject* p, bool silent) {
-        if (forecast::simulating(this)) return forecast::current->truncate();
-        GJBaseGameLayer::toggleDualMode(obj,dual,p,silent);
+        if (!forecast::simulating(this)) return GJBaseGameLayer::toggleDualMode(obj,dual,p,silent);
+        GJBaseGameLayer::toggleDualMode(obj,dual,p,true);
+        forecast::current->dualChanged();
+    }
+    void playExitDualEffect(PlayerObject* player) {
+        if (!forecast::simulating(this)) GJBaseGameLayer::playExitDualEffect(player);
+    }
+    void toggleGroupTriggered(int group, bool active, std::vector<int> const& keys, int id, int control) {
+        if (forecast::simulating(this)) return forecast::current->toggle(group,active);
+        GJBaseGameLayer::toggleGroupTriggered(group,active,keys,id,control);
+    }
+    void toggleGroup(int group, bool active) {
+        if (forecast::simulating(this)) return forecast::current->toggle(group,active);
+        GJBaseGameLayer::toggleGroup(group,active);
+    }
+    void spawnGroup(int group, bool ordered, double delay, std::vector<int> const& keys,int id,int control) {
+        if (forecast::simulating(this)) return forecast::current->spawn(group,delay);
+        GJBaseGameLayer::spawnGroup(group,ordered,delay,keys,id,control);
     }
 };
 
@@ -554,6 +764,12 @@ class $modify(TRBotForecastPlayer, PlayerObject) {
     }
     void spawnCircle() {
         if (!forecast::simulating()) PlayerObject::spawnCircle();
+    }
+};
+
+class $modify(TRBotForecastEffects, EffectGameObject) {
+    void playTriggerEffect() {
+        if (!forecast::simulating()) EffectGameObject::playTriggerEffect();
     }
 };
 

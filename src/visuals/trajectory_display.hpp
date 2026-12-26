@@ -23,7 +23,6 @@ class TrajectoryDisplay {
         double time;
         int step;
         float delta, pixel;
-        bool rotated;
         float boxWidth;
         TrajectoryOptions options;
         std::optional<View> players[2];
@@ -68,7 +67,9 @@ class TrajectoryDisplay {
 
     void deathBox(const PlayerBox& box, const Frame& frame, Color tint) {
         if (!box.valid()) return;
-        auto shape = box.corners(frame.rotated);
+        for (auto& player : frame.players)
+            if (player && !prediction::showEndpoint(box,player->x,player->y)) return;
+        auto shape = box.corners(false);
         cocos2d::CCPoint corners[4];
         for (size_t i=0; i<4; ++i) corners[i] = cocos2d::CCPoint{shape[i].x,shape[i].y};
         const auto width = std::min(frame.pixel*frame.boxWidth,.45f*std::min(box.width,box.height));
@@ -103,7 +104,7 @@ public:
             return;
         }
         Frame frame{layer->m_gameState.m_levelTime,layer->m_currentStep,prediction::playerDelta(layer),pixel,
-                    boxes.rotated,boxes.lineWidth,options,{}};
+                    boxes.lineWidth,options,{}};
         frame.players[0] = snapshot(layer->m_player1);
         if (layer->m_gameState.m_isDualMode) frame.players[1] = snapshot(layer->m_player2);
         if (previous && *previous == frame) return;

@@ -1,4 +1,5 @@
 #include "../src/visuals/trajectory.hpp"
+#include "../src/visuals/trajectory_timing.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -16,6 +17,7 @@ static void check(bool ok, const char* message) {
 
 struct SampledRun {
     int count = 1;
+    bool switches = false, killSecond = false;
     int tick = 0, calls = 0;
     bool down[2]{}, hit = false, immediate = false;
     float dt = .25f;
@@ -34,13 +36,30 @@ struct SampledRun {
     }
     bool finished() const { return hit; }
     Point position(int i) const { return sample[i]; }
-    PlayerBox death(int i) const { return end[i]; }
+    bool died(int i) const { return end[i].valid(); }
+    PlayerBox bounds(int i) const {
+        return {sample[i].x,sample[i].y,tick<2 ? 30.f : 18.f,tick<2 ? 30.f : 18.f,90};
+    }
+    void endTick(float) {}
     void beginTick(float delta) {
         check(delta==dt,"tick length must match the game");
         ++tick;
     }
     void step(int i, float delta) {
         check(delta==dt,"player must receive the native delta");
+        if (killSecond && i==1 && tick==2) {
+            end[i] = {23,25,15,15,10};
+            hit = true;
+            return;
+        }
+        if (switches) {
+            if (i==0 && (tick==1 || tick==4)) {
+                count = 2;
+                sample[1] = {float(tick*10),80};
+            } else if (i==0 && tick==3) count = 1;
+            sample[i].x += 2;
+            return;
+        }
         if (tick==1) sample[i] = {12,down[i] ? 23.f : 15.f,false};
         else if (tick==2) sample[i] = {202,44,true};
         else if (tick==3 && !down[i]) {
@@ -66,11 +85,18 @@ int main() {
     released.down[0] = true;
     trace(released,false,released.dt,40,result);
     const auto& box = result[0].death;
-    check(released.calls == 1 && released.tick == 3 && result[0].points.size()==4, "release and stop on impact");
-    check(box.valid() && box.width==18 && box.x==205 && box.y==41 && box.rotation==90,
-          "use collision geometry after size portal, not last point");
-    auto corners = box.corners(true);
-    check(std::abs(corners[0].x-196)<.001f && std::abs(corners[0].y-50)<.001f, "rotated final hitbox");
+    check(released.calls == 1 && released.tick == 3 && result[0].points.size()==3, "discard the fatal physics tick");
+    check(box.valid() && box.width==18 && box.x==202 && box.y==44 && box.rotation==0,
+          "use upright player bounds from the last living tick after a size portal");
+    check(!showEndpoint(box,202,44) && !showEndpoint(box,211,45) && showEndpoint(box,212,45),
+          "hide the endpoint containing the current player");
+    auto changing = live;
+    changing.switches = true;
+    trace(changing,true,changing.dt,5,result);
+    check(result[0].points.size()==6 && result[1].points.size()==4 &&
+          result[1].points[0].split && result[1].points[2].split &&
+          result[1].points[0].x==10 && result[1].points[2].x==40,
+          "enter, leave and reenter dual without advancing a new player twice or linking gaps");
     auto dual = live;
     dual.dt=.125f;
     dual.count=2;
@@ -78,15 +104,45 @@ int main() {
     trace(dual,true,dual.dt,4,result);
     check(dual.calls==1 && result[0].points.size()==5 && result[1].points.size()==5 &&
           !result[0].death.valid(),"dual paths and no repeat click on an existing hold");
+    auto p2Impact = live;
+    p2Impact.count = 2;
+    p2Impact.killSecond = true;
+    trace(p2Impact,false,p2Impact.dt,8,result);
+    check(p2Impact.tick==2 && !result[0].death.valid() && result[1].death.width==30 &&
+          result[0].points.size()==2 && result[1].points.size()==2, "both paths end on the same safe tick when P2 dies");
     auto noButton = live;
     trace(noButton,false,noButton.dt,2,result);
     check(noButton.calls==0 && !result[0].death.valid() && result[1].points.empty(),"clear old hitbox and second player");
     auto instant = live;
     instant.immediate = true;
     trace(instant,true,instant.dt,4,result);
-    check(instant.tick==0 && result[0].death.width==10 && result[0].points.size()==1,
-          "keep the hitbox when input causes death before the first full tick");
+    check(instant.tick==0 && !result[0].death.valid() && result[0].points.size()==1,
+          "no endpoint over the current player on instant death");
     check(live.tick==0 && !live.down[0],"inputs stay local to branch");
+
+    std::vector<std::pair<float,int>> timeline{{10,1},{11,2},{11,3},{13,4}};
+    std::vector<int> sequence;
+    auto record = [&](int id){sequence.push_back(id);};
+    crossed(timeline,10,11,record);
+    crossed(timeline,11,12,record);
+    check(sequence==std::vector<int>{2,3}, "fire triggers once in stable order at frame boundaries");
+    sequence.clear();
+    crossed(timeline,13,10,record);
+    check(sequence==std::vector<int>{3,2,1}, "reverse travel covers each crossed trigger");
+    SpawnQueue<int> queue;
+    queue.schedule(1,.125);
+    queue.schedule(2,.125);
+    auto independent = queue;
+    sequence.clear();
+    check(queue.advance(.0625,record) && sequence.empty(),"wait for delayed spawn");
+    check(queue.advance(.0625,[&](int id){record(id); if (id==1) queue.schedule(3,0);}) &&
+          sequence==std::vector<int>{1,2,3},"ordered spawns including a nested trigger");
+    sequence.clear();
+    independent.advance(.125,record);
+    check(sequence==std::vector<int>{1,2},"independent trigger queue for second input branch");
+    SpawnQueue<int> loop;
+    loop.schedule(1,0);
+    check(!loop.advance(0,[&](int id){loop.schedule(id,0);}),"bound a zero-delay trigger loop");
 
     std::map<int,int> flags{{3,42}};
     auto* player = &live;

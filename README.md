@@ -19,10 +19,10 @@ A Geometry Dash macro recorder, player and editor for **Windows x64**. This alph
 | Playback | P1/P2 re-recording, manual clicks, practice checkpoints, timeline seeking | Seeking backward may restart the level |
 | Bookmarks | Click **+** beside **Pause** to save a snapshot. Click its marker to return. | Session only. After a level reload, **Seek** rebuilds the snapshot from the macro. |
 | Editor | Live preview, frame offsets, CPS graph and timewarps | **Live** changes stay in memory until you save |
-| Visuals | Hitboxes, trails and native physics previews for jumps, pads, orbs and portals | Uses current object positions, skips level triggers and stops at dual mode transitions |
+| Visuals | Hitboxes, trails and trajectory previews through pads, orbs, portals and Dual | Supports common movement and spawn triggers. Complex trigger chains and keyframes can diverge. |
 | Render | MP4 with optional song audio | No Start Pos, practice mode or sound effects |
 
-**Show trajectory** — green shows **Hold**, orange shows **Release**. Shared segments alternate colors. A hitbox marks the player’s position at predicted death.
+**Show trajectory** — green shows **Hold**, orange shows **Release**. Shared segments alternate colors. An upright hitbox marks the last safe physics tick. It hides when the player enters it.
 
 **Experimental** — Show trajectory, Fast seeking and Scan offsets on retry. **Tools** is empty.
 
