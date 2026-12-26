@@ -1,0 +1,61 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 29,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "windows",
+            "displayName": "Windows x64 (clang-cl, Release)",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/windows",
+            "environment": {
+                "CC": "clang-cl",
+                "CXX": "clang-cl",
+                "CXXFLAGS": "/utf-8 /Zc:__cplusplus $penv{CXXFLAGS}"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_TRY_COMPILE_CONFIGURATION": "Release",
+                "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
+                "FMT_MODULE": "OFF",
+                "GEODE_DONT_INSTALL_MODS": "ON"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "windows",
+            "configurePreset": "windows",
+            "targets": [
+                "TRBot_PACKAGE",
+                "trbot_tests"
+            ],
+            "jobs": 2
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "windows",
+            "configurePreset": "windows",
+            "filter": {
+                "include": {
+                    "name": "^trbot_"
+                }
+            },
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error"
+            }
+        }
+    ]
+}

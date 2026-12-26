@@ -1,0 +1,9 @@
+{
+    "geode": "6.1.0",
+    "gd": { "win": "2.2091" },
+    "id": "method110.trbot",
+    "name": "TRBot",
+    "developer": "method110",
+    "version": "0.1.0-alpha.24",
+    "description": "Record, edit and render TXT and SLC3 macros. Hitboxes, practice checkpoints and frame controls. Right Alt opens TRBot."
+}
