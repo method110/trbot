@@ -244,7 +244,7 @@ struct Recorder : Studio {
     void pageHeading(const char* title);
 
     void visualFeature(VisualPanel target, const char* id, const char* name, Icon glyph,
-                       float x, float y, float w, float height, bool* enabled);
+                       float x, float y, float w, float height, bool& enabled);
 
     void visualsPage();
 

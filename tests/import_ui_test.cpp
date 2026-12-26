@@ -426,11 +426,24 @@ static void test(ImVec2 viewport, const fs::path& root) {
     check(rect("hitboxSettings").Max.x <= rect("hitboxes").Min.x &&
           rect("hitboxes").Max.x < rect("triggers").Min.x &&
           rect("triggers").Max.x < rect("playerBoxes").Min.x &&
-          rect("fadeTrail").Max.y < r.bottom && rect("##trailLength").Max.y < r.bottom,
+          rect("trailInEditor").Max.y < r.bottom && rect("##trailLength").Max.y < r.bottom,
           "independent overlay actions, compact settings groups above timeline");
     click("trajectorySettings");
-    check(r.visualPanel == Recorder::VisualPanel::Trajectory && !r.hitboxes.enabled &&
-          !items.contains("triggers"), "trajectory panel without changing overlays");
+    check(r.visualPanel == Recorder::VisualPanel::Trajectory && !r.hitboxes.enabled && !r.trajectory.enabled &&
+          !items.contains("triggers") && items.contains("trajectoryTime"), "trajectory panel without changing overlays");
+    click("trajectoryHold");
+    check(r.trajectory.hold && r.trajectory.release, "disabled trajectory controls");
+    click("trajectory");
+    click("trajectoryRelease");
+    check(r.trajectory.enabled && r.trajectory.hold && !r.trajectory.release && !r.hitboxes.enabled,
+          "trajectory works independently of hitboxes");
+    click("trajectoryHold");
+    check(!r.trajectory.hold && r.trajectory.release, "keep at least one path");
+    click("trajectoryHold");
+    typeValue("trajectoryTime","0.85");
+    typeValue("trajectoryWidth","2.5");
+    check(r.trajectory.hold && r.trajectory.release && r.trajectory.seconds==.85f && r.trajectory.lineWidth==2.5f,
+          "two paths and editable trajectory sliders");
     click("hitboxes");
     check(r.hitboxes.enabled && !items.contains("boxTrail"), "switch without leaving trajectory");
     click("details");
@@ -451,8 +464,7 @@ static void test(ImVec2 viewport, const fs::path& root) {
     click("boxTrail");
     click("trailTps");
     click("trailInEditor");
-    click("fadeTrail");
-    check(r.hitboxes.inEditor && r.hitboxes.physics && !r.hitboxes.fade, "physics trail settings");
+    check(r.hitboxes.inEditor && r.hitboxes.physics && !items.contains("fadeTrail"), "physics trail settings");
     click("##trailLength");
     io.AddInputCharactersUTF8("300");
     frame();
@@ -476,7 +488,8 @@ static void test(ImVec2 viewport, const fs::path& root) {
         click(themes[i].name);
         Recorder prefs;
         prefs.initialize(root, false);
-        check(r.theme == i && currentTheme == i && prefs.theme == i && prefs.hitboxes == r.hitboxes,
+        check(r.theme == i && currentTheme == i && prefs.theme == i && prefs.hitboxes == r.hitboxes &&
+              prefs.trajectory == r.trajectory,
               "select theme, restore theme and hitboxes");
     }
     click("theme");

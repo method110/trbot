@@ -9,7 +9,7 @@
 namespace trbot {
 struct HitboxOptions {
     bool enabled = false, player = true, trail = false, onDeath = false;
-    bool triggers = false, rotated = false, fade = true;
+    bool triggers = false, rotated = false;
     static constexpr int maxLength = 240;
     int length = 60;
     bool inEditor = false;
@@ -58,11 +58,6 @@ struct HitboxTrail {
         else samples.push_back(current);
         const auto capacity = std::clamp(length, 1, HitboxOptions::maxLength) + 1u;
         while (samples.size() > capacity) samples.pop_front();
-    }
-    static float opacity(int age, int length, bool fade) {
-        if (age <= 0 || age > length) return 0.f;
-        const float remaining = float(length + 1 - age) / length;
-        return .55f * (fade ? remaining * remaining : 1.f);
     }
 };
 }

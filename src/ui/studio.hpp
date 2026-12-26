@@ -20,6 +20,7 @@
 #include "jump_preview.hpp"
 #include "frame_keys.hpp"
 #include "../visuals/hitboxes.hpp"
+#include "../visuals/trajectory_options.hpp"
 #include "../playback/playback_clock.hpp"
 #include "../playback/bookmarks.hpp"
 #include "../render/options.hpp"
@@ -122,6 +123,7 @@ struct Studio {
     int holdDelay = 300, stepTPS = 30, savedStates = 240;
     TimingOptions timingOptions;
     HitboxOptions hitboxes;
+    TrajectoryOptions trajectory;
     FrameKeys frameKeys;
     video::State video;
     cps::Limits cpsLimits;

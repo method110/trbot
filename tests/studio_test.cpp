@@ -60,8 +60,22 @@ static void checkHitboxes(const fs::path& dir) {
     Studio limited;
     limited.initialize(dir, false);
     check(limited.hitboxes.length == HitboxOptions::maxLength && limited.hitboxes.rotated &&
-          limited.hitboxes.triggers && !limited.hitboxes.fade && limited.frameKeys.codes[1] == 'E',
+          limited.hitboxes.triggers && limited.frameKeys.codes[1] == 'E',
           "bounded trail length and following preferences");
+    std::ofstream(dir / "studio.ini") << "hitboxes 1 1 1 0 1 0 1 45 1 2.5 1\ntrajectory 1 0 0 12 -1\n";
+    Studio migrated;
+    migrated.initialize(dir, false);
+    check(migrated.hitboxes.length == 45 && migrated.hitboxes.inEditor && migrated.hitboxes.physics &&
+          migrated.hitboxes.lineWidth == 2.5f, "ignore retired setting without shifting trail options");
+    migrated.persist();
+    Studio reloaded;
+    reloaded.initialize(dir, false);
+    check(reloaded.hitboxes == migrated.hitboxes, "save migrated hitbox settings");
+    check(reloaded.trajectory.enabled && reloaded.trajectory.hold && reloaded.trajectory.release &&
+          reloaded.trajectory.seconds == TrajectoryOptions::maxSeconds &&
+          reloaded.trajectory.lineWidth == TrajectoryOptions::minWidth, "bounded trajectory preferences");
+    reloaded.resetSettings(Studio::ResetScope::Visuals);
+    check(reloaded.trajectory == TrajectoryOptions{} && reloaded.hitboxes == HitboxOptions{}, "reset both overlays");
     PlayerBox box{20, 10, 8, 4, 90};
     auto axis = box.corners(false), turned = box.corners(true);
     check(axis[0].x == 16 && axis[0].y == 8 &&
@@ -82,9 +96,6 @@ static void checkHitboxes(const fs::path& dir) {
     check(trail.samples.size()==2,"duplicate tick ignored");
     trail.observe({9.,{box,{}}},3);
     check(trail.samples.size()==1,"sampling change clears old units");
-    check(HitboxTrail::opacity(1,3,true) > HitboxTrail::opacity(3,3,true) &&
-          HitboxTrail::opacity(1,3,false) == HitboxTrail::opacity(3,3,false) &&
-          HitboxTrail::opacity(4,3,true) == 0, "fade or fixed opacity");
 }
 
 static void checkSessionFiles(const fs::path& dir) {

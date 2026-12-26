@@ -41,6 +41,7 @@ set(TRBOT_IMGUI
     ${imgui_SOURCE_DIR}/imgui_draw.cpp)
 add_library(TRBot SHARED
     src/game/play_layer.cpp src/game/menu.cpp src/game/render.cpp
+    src/visuals/trajectory_native.cpp
     src/render/capture.cpp
     ${TRBOT_MACROS} ${TRBOT_UI} ${TRBOT_VIDEO} ${TRBOT_IMGUI})
 target_include_directories(TRBot PRIVATE ${imgui_SOURCE_DIR})
@@ -52,7 +53,7 @@ if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
     add_library(trbot_test_core STATIC EXCLUDE_FROM_ALL ${TRBOT_MACROS})
     target_link_libraries(trbot_test_core PUBLIC ole32 uuid)
     add_custom_target(trbot_tests)
-    foreach(test IN ITEMS macro slc studio import_ui render cps)
+    foreach(test IN ITEMS macro slc studio import_ui render cps trajectory)
         set(target trbot_${test}_test)
         add_executable(${target} EXCLUDE_FROM_ALL tests/${test}_test.cpp)
         target_link_libraries(${target} PRIVATE trbot_test_core)
