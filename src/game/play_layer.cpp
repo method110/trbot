@@ -772,7 +772,7 @@ class $modify(TRBotPlay, PlayLayer) {
         display->tick(this,h);
     }
     void drawOverlays() {
-        m_fields->trajectory.draw(this,studio().trajectory,m_started);
+        m_fields->trajectory.draw(this,studio().trajectory,studio().hitboxes,m_started);
         const auto& h = studio().hitboxes;
         auto& display = m_fields->display;
         if (h.enabled && !display) display.emplace();
@@ -897,6 +897,10 @@ class $modify(TRBotPlay, PlayLayer) {
     }
 
     void destroyPlayer(PlayerObject* player, GameObject* cause) {
+        if (prediction::simulating(this)) {
+            prediction::interceptDeath(player);
+            return;
+        }
         bool const watching = protectedAttempt == this && session.mode == Mode::Running;
         auto const percent = watching ? getCurrentPercent() : 0.f;
         const auto position = watching && studio().logging && player ? player->getPosition() : cocos2d::CCPoint{};
@@ -955,6 +959,7 @@ class $modify(TRBotPlay, PlayLayer) {
     }
 
     void levelComplete() {
+        if (prediction::simulating(this)) return;
         if (protectedAttempt == this) {
             m_isTestMode = true;
             if (session.active()) {
@@ -1061,6 +1066,10 @@ class $modify(TRBotEditor, LevelEditorLayer) {
         TrajectoryDisplay trajectory;
         bool testing = false;
     };
+    void playerTookDamage(PlayerObject* player) {
+        if (prediction::simulating(this)) prediction::interceptDeath(player);
+        else LevelEditorLayer::playerTookDamage(player);
+    }
     void onPlaytest() {
         m_fields->testing = true;
         if (m_fields->display) m_fields->display->reset();
@@ -1093,7 +1102,7 @@ class $modify(TRBotEditor, LevelEditorLayer) {
         display->tick(this,h);
     }
     void drawOverlays() {
-        m_fields->trajectory.draw(this,studio().trajectory,m_fields->testing);
+        m_fields->trajectory.draw(this,studio().trajectory,studio().hitboxes,m_fields->testing);
         auto& h = studio().hitboxes;
         auto& display = m_fields->display;
         if (h.enabled && !display) display.emplace();
@@ -1301,6 +1310,7 @@ class $modify(TRBotInput, GJBaseGameLayer) {
     }
 
     void handleButton(bool down, int button, bool p1) {
+        if (prediction::simulating(this)) return;
         if (resetting || restoring) return GJBaseGameLayer::handleButton(down, button, p1);
         if (static_cast<GJBaseGameLayer*>(this) == protectedAttempt && session.active() && button == jump) {
             if (!dispatching) {
@@ -1451,19 +1461,19 @@ class $modify(TRBotProgress, GJGameLevel) {
 
 class $modify(TRBotStats, GameStatsManager) {
     void incrementStat(char const* key, int amount) {
-        if (!inPreview()) GameStatsManager::incrementStat(key, amount);
+        if (!prediction::simulating() && !inPreview()) GameStatsManager::incrementStat(key, amount);
     }
 };
 
 class $modify(TRBotAchievements, GameManager) {
     void reportAchievementWithID(char const* key, int percent, bool quiet) {
-        if (!inPreview()) GameManager::reportAchievementWithID(key, percent, quiet);
+        if (!prediction::simulating() && !inPreview()) GameManager::reportAchievementWithID(key, percent, quiet);
     }
 };
 
 class $modify(TRBotAwards, AchievementManager) {
     void reportAchievementWithID(char const* key, int percent, bool quiet) {
-        if (!inPreview()) AchievementManager::reportAchievementWithID(key, percent, quiet);
+        if (!prediction::simulating() && !inPreview()) AchievementManager::reportAchievementWithID(key, percent, quiet);
     }
 };
 

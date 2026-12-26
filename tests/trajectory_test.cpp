@@ -1,7 +1,10 @@
 #include "../src/visuals/trajectory.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <map>
+#include <stdexcept>
 
+using namespace trbot;
 using namespace trbot::prediction;
 
 static void check(bool ok, const char* message) {
@@ -11,82 +14,90 @@ static void check(bool ok, const char* message) {
     }
 }
 
-int main() {
-    Player p;
-    p.center = {0,15};
-    p.grounded = true;
-    Path press, release;
-    const Obstacle spike[] = {{65,0,75,27,true}};
-    predict(p,true,.6,spike,press);
-    predict(p,false,.6,spike,release);
-    check(!press.stopped && press.points[50].y > 70, "hold clears spike");
-    check(release.stopped && release.points.back() == Point{50,15}, "release hits spike at leading edge");
-    check(p.center == Point{0,15} && p.grounded && p.vy == 0 && !p.pressed, "preview never changes input state");
-    auto raised = p;
-    raised.floor = 90;
-    raised.center.y += raised.floor;
-    predict(raised,false,1.5,{},release);
-    check(release.points.size() == 361 && release.points.back().y == 105, "follow the level floor");
-    predict(raised,true,.6,{},press);
-    check(press.points.back().y > 105 && press.points[50].y > 160, "jump again after landing while held");
-    const Obstacle walls[] = {{118,0,130,200},{80,0,90,200}};
-    predict(p,true,.75,walls,press);
-    predict(p,false,.75,walls,release);
-    check(press.stopped && release.stopped && std::abs(press.points.back().x-65)<1e-5 &&
-          std::abs(release.points.back().x-65)<1e-5, "earliest wall wins for both paths");
-    const Obstacle ledge[] = {{-25,0,45,30}};
-    p.center.y = 45;
-    predict(p,false,.7,ledge,release);
-    check(!release.stopped && release.points[20].y == 45 && release.points.back().y == 15,
-          "walk off a ledge and land on the ground");
-    p.center.y = 50;
-    p.grounded = false;
-    predict(p,false,.7,{},release);
-    predict(p,true,.7,{},press);
-    check(press.points[20]==release.points[20] && press.points.back().y>release.points.back().y,
-          "cube branches after landing");
-    p.inverted = true;
-    p.grounded = true;
-    p.center.y = 185;
-    p.ceiling = 200;
-    p.vx *= -1;
-    predict(p,true,.1,{},press);
-    predict(p,false,.1,{},release);
-    check(press.points.back().x < 0 && press.points.back().y < 185 && release.points.back().y == 185,
-          "reversed travel and gravity");
-    p = Player{};
-    p.mode = Mode::Wave;
-    p.half = {5,5};
-    p.center.y = 150;
-    predict(p,true,.25,{},press);
-    predict(p,false,.25,{},release);
-    check(press.points.size() == 61 && std::abs(press.points.back().x+release.points.back().y-150)<1e-6 &&
-          std::abs(press.points.back().y-150-press.points.back().x)<1e-6, "wave diagonals");
-    p.mini = true;
-    predict(p,true,.25,{},press);
-    check(std::abs(press.points.back().y-150-2*press.points.back().x)<1e-6, "mini wave");
-    const Obstacle saw{20,20,60,60,true,20};
-    check(saw.sweep({0,19},{20,19},{2,2}).fraction > 1, "clear circular corner");
-    check(std::abs(saw.sweep({0,40},{90,40},{2,2}).fraction-.2)<1e-6, "swept saw hit");
-    const Obstacle slope{10,10,40,40,false,0,1,-1};
-    check(slope.sweep({9,36},{28,36},{2,2}).fraction > 1 &&
-          slope.sweep({9,36},{45,36},{2,2}).fraction < 1, "triangular slope");
-    p = Player{};
-    p.mode = Mode::Spider;
-    p.center.y = 15;
-    p.grounded = true;
-    const Obstacle roof[] = {{-30,180,200,210}};
-    predict(p,true,.1,roof,press);
-    check(press.points[1].y == 165 && !press.stopped, "spider finds ceiling");
-    p.pressed = true;
-    predict(p,true,.1,roof,press);
-    check(press.points.back().y == 15, "holding an existing press does not teleport twice");
-    p.pressed = false;
-    for (Mode mode : {Mode::Ship,Mode::Ufo,Mode::Ball,Mode::Robot,Mode::Swing}) {
-        p.mode = mode;
-        predict(p,true,.1,{},press);
-        predict(p,false,.1,{},release);
-        check(press.points.back().y > release.points.back().y, "mode responds to press");
+struct SampledRun {
+    int count = 1;
+    int tick = 0, calls = 0;
+    bool down[2]{}, hit = false, immediate = false;
+    float dt = .25f;
+    Point sample[2]{{10,15},{10,80}};
+    PlayerBox end[2]{};
+
+    int players() const { return count; }
+    bool held(int i) const { return down[i]; }
+    void button(int i, bool press) {
+        ++calls;
+        down[i] = press;
+        if (immediate) {
+            end[i] = {10,15,10,10,0};
+            hit = true;
+        }
     }
+    bool finished() const { return hit; }
+    Point position(int i) const { return sample[i]; }
+    PlayerBox death(int i) const { return end[i]; }
+    void beginTick(float delta) {
+        check(delta==dt,"tick length must match the game");
+        ++tick;
+    }
+    void step(int i, float delta) {
+        check(delta==dt,"player must receive the native delta");
+        if (tick==1) sample[i] = {12,down[i] ? 23.f : 15.f,false};
+        else if (tick==2) sample[i] = {202,44,true};
+        else if (tick==3 && !down[i]) {
+            sample[i] = {204,42,false};
+            end[i] = {205,41,18,18,90};
+            hit = true;
+        } else sample[i] = {204,51,false};
+    }
+};
+
+int main() {
+    check(tickCount(.75f,.25f) == 180 && tickCount(.75f,.125f) == 360, "observed physics interval");
+    check(tickCount(.75f,0) == 0 && tickCount(.75f,NAN) == 0 && tickCount(1,1e-8f)==4096, "guard bad steps");
+
+    Paths result;
+    SampledRun live;
+    auto pressed = live;
+    trace(pressed,true,pressed.dt,4,result);
+    check(pressed.calls==1 && result[0].points.size()==5 && !result[0].death.valid(),"single press, no marker on timeout");
+    check(result[0].points.front() == Point{10,15} && result[0].points[1].y==23 &&
+          result[0].points[2].split && !result[0].points[3].split,"native points and teleport break");
+    auto released = live;
+    released.down[0] = true;
+    trace(released,false,released.dt,40,result);
+    const auto& box = result[0].death;
+    check(released.calls == 1 && released.tick == 3 && result[0].points.size()==4, "release and stop on impact");
+    check(box.valid() && box.width==18 && box.x==205 && box.y==41 && box.rotation==90,
+          "use collision geometry after size portal, not last point");
+    auto corners = box.corners(true);
+    check(std::abs(corners[0].x-196)<.001f && std::abs(corners[0].y-50)<.001f, "rotated final hitbox");
+    auto dual = live;
+    dual.dt=.125f;
+    dual.count=2;
+    dual.down[0]=true;
+    trace(dual,true,dual.dt,4,result);
+    check(dual.calls==1 && result[0].points.size()==5 && result[1].points.size()==5 &&
+          !result[0].death.valid(),"dual paths and no repeat click on an existing hold");
+    auto noButton = live;
+    trace(noButton,false,noButton.dt,2,result);
+    check(noButton.calls==0 && !result[0].death.valid() && result[1].points.empty(),"clear old hitbox and second player");
+    auto instant = live;
+    instant.immediate = true;
+    trace(instant,true,instant.dt,4,result);
+    check(instant.tick==0 && result[0].death.width==10 && result[0].points.size()==1,
+          "keep the hitbox when input causes death before the first full tick");
+    check(live.tick==0 && !live.down[0],"inputs stay local to branch");
+
+    std::map<int,int> flags{{3,42}};
+    auto* player = &live;
+    try {
+        ScopedValue playerSwap(player,&pressed);
+        ScopedValue scratch(flags,flags);
+        flags[3] = 4;
+        flags[18] = 2;
+        check(player==&pressed,"the preview is active inside its scope");
+        throw std::runtime_error("interrupted");
+    } catch (const std::runtime_error&) {}
+    check(player==&live && flags.size()==1 && flags.at(3)==42,"restore player and activation state even on exit");
     std::cout << "Trajectory tests passed\n";
 }

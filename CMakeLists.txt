@@ -41,6 +41,7 @@ set(TRBOT_IMGUI
     ${imgui_SOURCE_DIR}/imgui_draw.cpp)
 add_library(TRBot SHARED
     src/game/play_layer.cpp src/game/menu.cpp src/game/render.cpp
+    src/visuals/trajectory_native.cpp
     src/render/capture.cpp
     ${TRBOT_MACROS} ${TRBOT_UI} ${TRBOT_VIDEO} ${TRBOT_IMGUI})
 target_include_directories(TRBot PRIVATE ${imgui_SOURCE_DIR})
