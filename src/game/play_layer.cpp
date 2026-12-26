@@ -16,6 +16,7 @@
 #include "../playback/frame_history.hpp"
 #include "../playback/music_seek.hpp"
 #include "../visuals/hitbox_display.hpp"
+#include "../visuals/trajectory_display.hpp"
 #include "../ui/studio.hpp"
 #include <fmod.hpp>
 
@@ -724,6 +725,7 @@ void trbot::stop() {
 class $modify(TRBotPlay, PlayLayer) {
     struct Fields {
         std::optional<HitboxDisplay> display;
+        TrajectoryDisplay trajectory;
     };
 
     bool init(GJGameLevel* level, bool dontCreateObjects) {
@@ -769,7 +771,8 @@ class $modify(TRBotPlay, PlayLayer) {
         if (!display) display.emplace();
         display->tick(this,h);
     }
-    void drawHitboxes() {
+    void drawOverlays() {
+        m_fields->trajectory.draw(this,studio().trajectory,m_started);
         const auto& h = studio().hitboxes;
         auto& display = m_fields->display;
         if (h.enabled && !display) display.emplace();
@@ -841,6 +844,7 @@ class $modify(TRBotPlay, PlayLayer) {
 
     void resetLevel() {
         if (auto& display = m_fields->display) display->reset();
+        m_fields->trajectory.reset();
         const bool guarded = protectedAttempt == this;
         auto& p = studio();
         if (guarded && !restarting && p.video.capturing()) {
@@ -1054,11 +1058,13 @@ class $modify(TRBotPausePlayer, PlayerObject) {
 class $modify(TRBotEditor, LevelEditorLayer) {
     struct Fields {
         std::optional<HitboxDisplay> display;
+        TrajectoryDisplay trajectory;
         bool testing = false;
     };
     void onPlaytest() {
         m_fields->testing = true;
         if (m_fields->display) m_fields->display->reset();
+        m_fields->trajectory.reset();
         LevelEditorLayer::onPlaytest();
     }
     void onStopPlaytest() {
@@ -1086,7 +1092,8 @@ class $modify(TRBotEditor, LevelEditorLayer) {
         if (!display) display.emplace();
         display->tick(this,h);
     }
-    void drawHitboxes() {
+    void drawOverlays() {
+        m_fields->trajectory.draw(this,studio().trajectory,m_fields->testing);
         auto& h = studio().hitboxes;
         auto& display = m_fields->display;
         if (h.enabled && !display) display.emplace();
@@ -1101,9 +1108,9 @@ class $modify(TRBotInput, GJBaseGameLayer) {
     void visit() {
         auto* layer = PlayLayer::get();
         if (layer && this == static_cast<GJBaseGameLayer*>(layer))
-            static_cast<TRBotPlay*>(layer)->drawHitboxes();
+            static_cast<TRBotPlay*>(layer)->drawOverlays();
         else if (auto* editor = LevelEditorLayer::get(); editor && this == static_cast<GJBaseGameLayer*>(editor))
-            static_cast<TRBotEditor*>(editor)->drawHitboxes();
+            static_cast<TRBotEditor*>(editor)->drawOverlays();
         GJBaseGameLayer::visit();
     }
 

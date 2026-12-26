@@ -4,6 +4,6 @@
     "id": "method110.trbot",
     "name": "TRBot",
     "developer": "method110",
-    "version": "0.1.0-alpha.24",
-    "description": "Record, edit and render TXT and SLC3 macros. Hitboxes, practice checkpoints and frame controls. Right Alt opens TRBot."
+    "version": "0.1.0-alpha.25",
+    "description": "Record, edit and render TXT and SLC3 macros. Hitboxes, trajectory previews, practice checkpoints and frame controls. Right Alt opens TRBot."
 }

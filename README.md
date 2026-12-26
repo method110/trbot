@@ -19,16 +19,19 @@ A Geometry Dash macro recorder, player and editor for **Windows x64**. This alph
 | Playback | P1/P2 re-recording, manual clicks, practice checkpoints, timeline seeking | Seeking backward may restart the level |
 | Bookmarks | Click **+** beside **Pause** to save a snapshot. Click its marker to return. | Session only. After a level reload, **Seek** rebuilds the snapshot from the macro. |
 | Editor | Live preview, frame offsets, CPS graph and timewarps | **Live** changes stay in memory until you save |
-| Visuals | Hitboxes and trails | Trajectory preview is unavailable |
+| Visuals | Hitboxes, trails and **Show trajectory** in gameplay and editor playtests | Trajectories are estimates. They use current obstacle positions and skip future trigger and portal effects. |
 | Render | MP4 with optional song audio | No Start Pos, practice mode or sound effects |
 
-**Experimental** — Fast seeking and Scan offsets on retry. **Tools** is empty.
+**Show trajectory** — green shows **Hold**, orange shows **Release**. Stripes show where the paths coincide. A dot marks a predicted collision.
+
+**Experimental** — Show trajectory, Fast seeking and Scan offsets on retry. **Tools** is empty.
 
 **Keys** — **V** toggles Frame Advance. **C** steps forward and **B** steps back. **F9** saves the current recording. During playback or export, **F9** stops it.
 
 ## TODO
 
+- Fix inconsistent Backstep behavior.
 - Test bookmark restores and music sync on long levels.
-- Add trajectory prediction and left/right input recording.
+- Add left/right input recording.
 
 [Build and tests](docs/build.md) · [Third-party notices](THIRD_PARTY.md)

@@ -108,13 +108,10 @@ class HitboxDisplay {
         constexpr Color colors[] = {{1.f,.90f,.14f,1.f}, {.16f,1.f,.88f,1.f}};
         for (int p = 0; p < 2; ++p) {
             auto tint = colors[p];
-            int age = int(path.samples.size());
-            const int length = std::min(h.length,age-1);
-            for (auto const& sample : path.samples) {
-                if (--age == 0) break;
-                tint.a = HitboxTrail::opacity(age,length,h.fade);
-                if (tint.a > 0) outline(sample.players[p],h.rotated,tint);
-            }
+            tint.a = .55f;
+            const int current = int(path.samples.size()) - 1;
+            for (int i = std::max(0, current - h.length); i < current; ++i)
+                outline(path.samples[i].players[p],h.rotated,tint);
             if (last && h.player) outline(last->players[p],h.rotated,colors[p]);
         }
     }

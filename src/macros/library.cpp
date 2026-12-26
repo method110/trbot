@@ -107,6 +107,14 @@ void Studio::initialize(fs::path dir, bool scan) {
                 frameProfile.enabled = b;
                 updateProfile.enabled = c;
             }
+        } else if (key == "trajectory") {
+            std::getline(input, file);
+            std::istringstream values(file);
+            TrajectoryOptions t;
+            if (values >> t.enabled >> t.hold >> t.release >> t.seconds >> t.lineWidth) {
+                t.normalize();
+                trajectory = t;
+            }
         } else if (key == "timing" || key == "hitboxes" || key == "frameKeys" || key == "video" || key == "videoProfile") {
             std::getline(input, file);
             std::istringstream values(file);
@@ -121,7 +129,8 @@ void Studio::initialize(fs::path dir, bool scan) {
                 HitboxOptions h;
                 if (values >> h.enabled >> h.player >> h.trail >> h.onDeath) {
                     hitboxes = h;
-                    if (values >> h.triggers >> h.rotated >> h.fade >> h.length) {
+                    bool legacyFade;
+                    if (values >> h.triggers >> h.rotated >> legacyFade >> h.length) {
                         h.length = std::clamp(h.length, 1, HitboxOptions::maxLength);
                         if (values >> h.inEditor >> h.lineWidth) {
                             h.lineWidth = std::clamp(h.lineWidth,HitboxOptions::minWidth,HitboxOptions::maxWidth);
@@ -187,8 +196,10 @@ void Studio::persist() {
         << timingOptions.trueRealTime << ' ' << timingOptions.lowestFPS << '\n';
     out << "hitboxes " << hitboxes.enabled << ' ' << hitboxes.player << ' '
         << hitboxes.trail << ' ' << hitboxes.onDeath << ' ' << hitboxes.triggers << ' '
-        << hitboxes.rotated << ' ' << hitboxes.fade << ' ' << hitboxes.length
+        << hitboxes.rotated << " 0 " << hitboxes.length
         << ' ' << hitboxes.inEditor << ' ' << hitboxes.lineWidth << ' ' << hitboxes.physics << '\n';
+    out << "trajectory " << trajectory.enabled << ' ' << trajectory.hold << ' ' << trajectory.release
+        << ' ' << trajectory.seconds << ' ' << trajectory.lineWidth << '\n';
     out << "cps " << cpsLimits.second << ' ' << cpsLimits.frame << ' ' << cpsLimits.burst << ' ' << cpsLimits.clicks << '\n';
     for (auto& [path,pref] : warpPreferences) {
         out << "cpsWarps " << std::quoted(path) << ' ' << pref.stamp << std::setprecision(17);
@@ -241,7 +252,10 @@ void Studio::resetSettings(ResetScope scope) {
         span = 8;
         clearFrameInput();
     }
-    if (resetting(ResetScope::Visuals)) hitboxes = {};
+    if (resetting(ResetScope::Visuals)) {
+        hitboxes = {};
+        trajectory = {};
+    }
     if (resetting(ResetScope::Keys)) { frameKeys = {}; clearFrameInput(); }
     if (resetting(ResetScope::Render)) video.options = {};
     if (resetting(ResetScope::Experiments)) fastSeek = scanOffsets = false;

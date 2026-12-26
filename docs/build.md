@@ -14,7 +14,7 @@ cmake --build --preset windows
 ctest --preset windows
 ```
 
-The package is `build/windows/method110.trbot.geode`. The six tests run without launching the game. They cover macro formats, playback timing, the editor, CPS, bookmarks, ImGui controls and render timing.
+The package is `build/windows/method110.trbot.geode`. The tests run without launching the game. They cover macro formats, playback timing, the editor, CPS, bookmarks, ImGui controls, trajectory prediction and render timing.
 
 ## Docker on Windows
 
